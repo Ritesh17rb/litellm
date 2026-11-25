@@ -15,8 +15,8 @@ use super::NativeRows;
 /// Python checks no team it holds no object for.
 pub(crate) fn layers(identity: &Authenticated<NativeRows>) -> impl Iterator<Item = Layer<'_>> {
     let key = match &identity.credential {
-        Credential::MasterKey => None,
-        Credential::Key { key } => Some(Layer::Key(ModelList::read(key.models()))),
+        Credential::MasterKey | Credential::Jwt { .. } => None,
+        Credential::Key { key, .. } => Some(Layer::Key(ModelList::read(key.models()))),
     };
     let team = identity
         .affiliation
@@ -43,8 +43,8 @@ fn team_list(team: &Team<NativeRows>) -> Option<ModelList<'_>> {
 /// values included.
 pub(crate) fn allowed_models(identity: &Authenticated<NativeRows>) -> Vec<String> {
     let key = match &identity.credential {
-        Credential::MasterKey => &[][..],
-        Credential::Key { key } => key.models(),
+        Credential::MasterKey | Credential::Jwt { .. } => &[][..],
+        Credential::Key { key, .. } => key.models(),
     };
     let team = match identity.affiliation.holder.team() {
         Some(Team::Row(record)) => &record.models[..],

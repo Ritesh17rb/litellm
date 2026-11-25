@@ -49,7 +49,8 @@ pub enum Unwritable {
 /// owner, and the master key by Python's alias for it and the proxy admin, each with the end user
 /// the request names. Native keys name no team, organization or project.
 pub(super) fn charged(identity: &Authenticated<NativeRows>) -> Charged {
-    let end_user_id = identity.end_user.end_user_id.clone();
+    let end_user = identity.end_user.as_ref();
+    let end_user_id = end_user.and_then(|end_user| end_user.end_user_id.clone());
     match &identity.credential {
         Credential::MasterKey => Charged {
             key_hash: Some(MASTER_KEY_ALIAS.to_owned()),
@@ -57,10 +58,16 @@ pub(super) fn charged(identity: &Authenticated<NativeRows>) -> Charged {
             user_id: Some(PROXY_ADMIN_NAME.to_owned()),
             end_user_id,
         },
-        Credential::Key { key } => Charged {
+        Credential::Key { key, .. } => Charged {
             key_hash: identity.hash().map(ToString::to_string),
             key_alias: key.alias().map(str::to_owned),
             user_id: key.record().user_id.clone(),
+            end_user_id,
+        },
+        Credential::Jwt { .. } => Charged {
+            key_hash: None,
+            key_alias: None,
+            user_id: None,
             end_user_id,
         },
     }
@@ -405,7 +412,9 @@ mod tests {
             end_user_id: Some("eu-1".to_owned()),
             ..Default::default()
         };
-        let caller = Authenticated::from(litellm_gateway_auth_core::Caller::master_key(end_user));
+        let caller = Authenticated::from(litellm_gateway_auth_core::Caller::master_key(Some(
+            end_user,
+        )));
 
         assert_eq!(charged(&caller).end_user_id.as_deref(), Some("eu-1"));
     }
