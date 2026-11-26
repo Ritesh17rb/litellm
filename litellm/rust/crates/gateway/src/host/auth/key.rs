@@ -67,25 +67,6 @@ impl Key {
     }
 }
 
-#[cfg(test)]
-impl Key {
-    /// A key that holds nothing beside the hash it is stored under.
-    pub(crate) fn stored(hash: &str) -> Self {
-        Self {
-            record: KeyRecord {
-                token: Some(KeyHash::new(hash)),
-                ..KeyRecord::default()
-            },
-            models: Arc::from([]),
-            limits: KeyLimits::default(),
-            priority: None,
-            alias: None,
-            budget: None,
-            aliased: false,
-        }
-    }
-}
-
 /// What the key holds beside the fields the core's record carries.
 struct Held {
     /// The first column that holds something no host step is asked about.
