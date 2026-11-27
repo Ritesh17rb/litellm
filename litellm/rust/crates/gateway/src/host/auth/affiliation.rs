@@ -1,21 +1,25 @@
 //! The rows a caller belongs to as the auth cache holds them, as far as the native host reads
 //! them. Each entry is taken apart by name, so a field added to it does not compile here until it
-//! is honored or named as one the native app has no counterpart for. Nothing here charges or
-//! limits a team, so a row that holds a limit, a budget or anything Python applies after auth is
-//! declined, naming the field.
+//! is copied onto the record, read for nothing or declined by name. Nothing here charges or
+//! limits a team. A column a plain value holds is copied onto the record, and [`unserved`] names
+//! the first one nothing native reads yet, which `admit` refuses the caller over. A column that
+//! holds a structure no record field has a type for yet is declined here, naming the field.
 
 use litellm_gateway_auth_core::{
-    authz::ModelList, identity::jwt::Team, record::TeamRecord,
+    authz::ModelList,
+    identity::jwt::Team,
+    record::{Budget, MinuteLimits, TeamRecord},
     routes::passthrough::PassthroughGrants,
 };
 use litellm_redis_store::auth_cache::TeamEntry;
 
 use super::carried::{Carried, carried, newer};
 
-/// The fields that describe a team rather than govern its calls, its roster and spend included,
-/// are read for nothing. `models` is the team's layer of the model rule, and a list with an entry
-/// that rule does not read declines. Every other field that holds something is a limit, a budget,
-/// a grant or a setting Python applies after auth.
+/// The fields that describe a team rather than govern its calls, its roster included, are read
+/// for nothing. `models` is the team's layer of the model rule, and a list with an entry
+/// that rule does not read declines. Every other field is a limit, a budget, a grant or a setting
+/// Python applies after auth: one a plain value holds is copied onto the record, and one that
+/// holds a structure, or the id of the row that holds one, declines.
 pub(super) fn team(team: &TeamEntry) -> Result<Team<TeamRecord>, &'static str> {
     let TeamEntry {
         team_alias,
@@ -38,7 +42,7 @@ pub(super) fn team(team: &TeamEntry) -> Result<Team<TeamRecord>, &'static str> {
         router_settings,
         access_group_ids,
         default_team_member_models,
-        spend: _,
+        spend,
         max_parallel_requests,
         budget_reset_at,
         model_id,
@@ -58,25 +62,12 @@ pub(super) fn team(team: &TeamEntry) -> Result<Team<TeamRecord>, &'static str> {
     let unread_models = ModelList::read(models) == ModelList::Unread;
     let held = unread_models.then_some("models").or_else(|| {
         carried![
-            organization_id,
             metadata,
-            tpm_limit,
-            rpm_limit,
-            tpd_limit,
-            max_budget,
-            soft_budget,
-            budget_duration,
             budget_limits,
-            blocked,
             router_settings,
-            access_group_ids,
-            default_team_member_models,
-            max_parallel_requests,
             budget_reset_at,
             model_id,
             model_max_budget,
-            policies,
-            allow_team_guardrail_config,
             litellm_model_table,
             object_permission,
             object_permission_id,
@@ -98,8 +89,71 @@ pub(super) fn team(team: &TeamEntry) -> Result<Team<TeamRecord>, &'static str> {
             team_id: team_id.clone(),
             team_alias: team_alias.clone(),
             models: models.clone(),
+            organization_id: organization_id.clone(),
+            limits: MinuteLimits {
+                rpm: *rpm_limit,
+                tpm: *tpm_limit,
+            },
+            tpd_limit: *tpd_limit,
+            max_parallel_requests: *max_parallel_requests,
+            budget: Budget {
+                max: *max_budget,
+                spend: spend.unwrap_or_default(),
+            },
+            soft_budget: *soft_budget,
+            budget_duration: budget_duration.clone(),
+            blocked: *blocked,
+            access_group_ids: access_group_ids.clone().unwrap_or_default(),
+            default_team_member_models: default_team_member_models.clone().unwrap_or_default(),
+            policies: policies.clone().unwrap_or_default(),
+            allow_team_guardrail_config: allow_team_guardrail_config.unwrap_or_default(),
         },
     })
+}
+
+/// The first column of `team` that holds something nothing in the native app reads yet, which
+/// sends its caller to Python. The record is taken apart by name, so a column added to it does
+/// not compile here until it is named as read or listed. Whoever makes the native app honor a
+/// column takes it off the list in the same change.
+pub(crate) fn unserved(team: &TeamRecord) -> Option<&'static str> {
+    let TeamRecord {
+        team_id: _,
+        team_alias: _,
+        models: _,
+        organization_id,
+        limits: MinuteLimits {
+            rpm: rpm_limit,
+            tpm: tpm_limit,
+        },
+        tpd_limit,
+        max_parallel_requests,
+        budget: Budget {
+            max: max_budget,
+            spend: _,
+        },
+        soft_budget,
+        budget_duration,
+        blocked,
+        access_group_ids,
+        default_team_member_models,
+        policies,
+        allow_team_guardrail_config,
+    } = team;
+    carried![
+        organization_id,
+        tpm_limit,
+        rpm_limit,
+        tpd_limit,
+        max_parallel_requests,
+        max_budget,
+        soft_budget,
+        budget_duration,
+        blocked,
+        access_group_ids,
+        default_team_member_models,
+        policies,
+        allow_team_guardrail_config,
+    ]
 }
 
 #[cfg(test)]
@@ -112,6 +166,16 @@ mod tests {
 
     fn cached(entry: &str) -> TeamEntry {
         TeamEntry::from_value(&json::loads(entry).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_teams_organization_is_carried_and_named_unserved() {
+        let team = team(&cached(r#"{"team_id": "squad", "organization_id": "org"}"#)).unwrap();
+
+        assert_eq!(
+            (team.row.organization_id.as_deref(), unserved(&team.row)),
+            (Some("org"), Some("organization_id"))
+        );
     }
 
     #[rstest]

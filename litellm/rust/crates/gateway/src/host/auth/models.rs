@@ -65,6 +65,7 @@ mod tests {
             team_id: "team-1".to_owned(),
             team_alias: None,
             models: models.iter().map(|model| (*model).to_owned()).collect(),
+            ..TeamRecord::default()
         })
     }
 

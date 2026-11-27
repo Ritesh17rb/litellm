@@ -1,7 +1,8 @@
 //! The rows a caller belongs to, as the core reads them: one record per entity, holding its id and
 //! what its stored row says, and nothing a request or another row adds. A host builds a record
 //! from the row it read and decides nothing while it does. A record grows a field with the first
-//! rule that reads it.
+//! rule that reads it, except a team's, which carries each column of its row that a plain value
+//! holds, read or not. The host refuses a caller whose team holds one nothing reads yet.
 
 use serde_json::{Map, Value};
 
@@ -17,6 +18,18 @@ pub struct TeamRecord {
     pub team_alias: Option<String>,
     /// The models the team may call, which the model rule reads as the team's layer.
     pub models: Vec<String>,
+    pub organization_id: Option<String>,
+    pub limits: MinuteLimits,
+    pub tpd_limit: Option<i64>,
+    pub max_parallel_requests: Option<i64>,
+    pub budget: Budget,
+    pub soft_budget: Option<f64>,
+    pub budget_duration: Option<String>,
+    pub blocked: bool,
+    pub access_group_ids: Vec<String>,
+    pub default_team_member_models: Vec<String>,
+    pub policies: Vec<String>,
+    pub allow_team_guardrail_config: bool,
 }
 
 /// A user's row in a team.
@@ -45,4 +58,18 @@ pub struct ProjectRecord {
 pub struct EndUserRecord {
     pub end_user_id: Option<String>,
     pub found: bool,
+}
+
+/// The requests and tokens per minute a row allows, `None` where it sets no limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MinuteLimits {
+    pub rpm: Option<i64>,
+    pub tpm: Option<i64>,
+}
+
+/// The `max_budget` a row holds and what it has spent against it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Budget {
+    pub max: Option<f64>,
+    pub spend: f64,
 }
