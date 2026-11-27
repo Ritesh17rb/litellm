@@ -92,7 +92,11 @@ class MCPUpstreamAuthError(Exception):
         use_aggregate_metadata: Final = (
             (self.required_scope is not None or self.managed_reauth)
             and request_path is not None
-            and (request_path.rstrip("/") == "/mcp" or request_path.startswith("/toolset/") or "," in request_path)
+            and (
+                request_path.rstrip("/") == "/mcp"
+                or request_path.startswith("/toolset/")
+                or (self.managed_reauth and "," in request_path)
+            )
         )
         requested_scope: Final = (
             " ".join(
