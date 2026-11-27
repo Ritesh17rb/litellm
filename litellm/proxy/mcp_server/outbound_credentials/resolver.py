@@ -42,6 +42,7 @@ from litellm.proxy.mcp_server.outbound_credentials.oauth_token_store import (
     OAuthToken,
     OAuthTokenStore,
     TokenStoreUnavailable,
+    fetch_token_result,
 )
 from litellm.proxy.mcp_server.outbound_credentials.result import (
     Error,
@@ -334,11 +335,16 @@ class UpstreamCredentialProvider:
     async def _authorization_code(
         self, subject: Subject, server: ServerSpec, config: AuthorizationCodeConfig
     ) -> Result[StaticHeaderAuth, CredError]:
-        token: Final = await self._authz_token(subject, server)
-        if token is None:
-            return Error(CredError.of_unauthorized("Authorization required: complete the OAuth flow for this server."))
-        header_name, header_value = config.header(token.access_token)
-        return Ok(StaticHeaderAuth(header_value, header_name=header_name))
+        try:
+            outcome: Final = await fetch_token_result(self._oauth_token_store, subject.subject_id, server.server_id)
+        except TokenStoreUnavailable:
+            return Error(CredError.of_upstream_unavailable("OAuth token store is unavailable; retry the request."))
+        match outcome:
+            case Error(err):
+                return Error(err)
+            case Ok(token):
+                header_name, header_value = config.header(token.access_token)
+                return Ok(StaticHeaderAuth(header_value, header_name=header_name))
 
     async def _client_credentials(
         self, server_id: str, config: ClientCredentialsConfig
