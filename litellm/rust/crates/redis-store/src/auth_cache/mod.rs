@@ -15,7 +15,7 @@ pub use self::types::{
     Bag, BudgetEntry, BudgetFullEntry, BudgetLimitEntry, Dict, EndUserEntry, ExcludedIfNone, Ints,
     KeyEntry, Lists, MemberEntry, MemberRole, ModelAliases, ModelRegion, ModelTableEntry,
     ObjectPermissionEntry, OrganizationEntry, OrganizationMembershipEntry, ProjectEntry, Settings,
-    TeamEntry, TeamMembershipEntry, UserEntry,
+    TagEntry, TeamEntry, TeamMembershipEntry, UserEntry,
 };
 use crate::{
     Error, IntoValue, Number, Pending, RequestRedis, Send, codec,
