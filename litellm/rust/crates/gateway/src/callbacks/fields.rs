@@ -403,7 +403,7 @@ mod tests {
     fn a_caller_is_charged_with_the_end_user_its_request_names() {
         let end_user = litellm_gateway_auth_core::record::EndUserRecord {
             end_user_id: Some("eu-1".to_owned()),
-            found: false,
+            ..Default::default()
         };
         let caller = Authenticated::from(litellm_gateway_auth_core::Caller::master_key(end_user));
 

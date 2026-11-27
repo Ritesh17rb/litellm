@@ -193,7 +193,8 @@ impl Admit {
     /// The caller with the end user its body names, as Python reads that end user before it
     /// authenticates the key. An end user whose row holds what only the proxy applies, or whose
     /// row the gateway could not read or has no database to read from, sends the request to
-    /// Python, which refuses it or serves it.
+    /// Python, which refuses it or serves it. One whose record holds a column nothing native reads
+    /// yet goes over that column, and any other over `end_user`.
     async fn with_end_user(
         &self,
         caller: Authenticated<NativeRows>,
@@ -207,13 +208,16 @@ impl Admit {
             EndUsers::NoDatabase => None,
             EndUsers::Unread => return Err(Reason::new(Refused::Body, "end_user")),
         };
-        match Box::pin(host::auth::end_user(store, end_user_id)).await {
-            Ok(end_user) => Ok(Authenticated::from(Caller {
-                end_user,
-                ..Caller::clone(&caller)
-            })),
-            Err(_) => Err(Reason::new(Refused::Body, "end_user")),
+        let Ok(end_user) = Box::pin(host::auth::end_user(store, end_user_id)).await else {
+            return Err(Reason::new(Refused::Body, "end_user"));
+        };
+        if let Some(column) = host::auth::unserved_end_user(&end_user) {
+            return Err(Reason::new(Refused::Body, column));
         }
+        Ok(Authenticated::from(Caller {
+            end_user,
+            ..Caller::clone(&caller)
+        }))
     }
 
     /// The body is read only for a request that passes every other check, and parsed once: an
