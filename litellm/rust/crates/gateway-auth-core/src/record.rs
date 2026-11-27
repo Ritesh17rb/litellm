@@ -4,6 +4,8 @@
 //! rule that reads it, except a team's, which carries each column of its row that a plain value
 //! holds, read or not. The host refuses a caller whose team holds one nothing reads yet.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,6 +32,9 @@ pub struct TeamRecord {
     pub default_team_member_models: Vec<String>,
     pub policies: Vec<String>,
     pub allow_team_guardrail_config: bool,
+    pub model_rpm_limit: BTreeMap<String, i64>,
+    pub model_tpm_limit: BTreeMap<String, i64>,
+    pub priority: Option<String>,
 }
 
 /// A user's row in a team.
