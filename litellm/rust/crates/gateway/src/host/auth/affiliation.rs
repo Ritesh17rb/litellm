@@ -1,19 +1,20 @@
 //! The rows a caller belongs to as the auth cache holds them, as far as the native host reads
-//! them: a team, and a key's owner. Each entry is taken apart by name, so a field added to it does
-//! not compile here until it is copied onto the record, read for nothing or declined by name.
-//! Nothing here charges or limits a team or a user. A column a plain value holds is copied onto
-//! the record, and [`unserved`] and [`unserved_user`] name the first one nothing native reads yet,
-//! which `admit` refuses the caller over. A column that holds a structure no record field has a
-//! type for yet is declined here, naming the field.
+//! them: a team, a key's owner and a key's project. Each entry is taken apart by name, so a field
+//! added to it does not compile here until it is copied onto the record, read for nothing or
+//! declined by name. Nothing here charges or limits a team, a user or a project. A column a plain
+//! value holds is copied onto the record, and [`unserved`], [`unserved_user`] and
+//! [`unserved_project`] name the first one nothing native reads yet, which `admit` refuses the
+//! caller over. A column that holds a structure no record field has a type for yet is declined
+//! here, naming the field.
 
 use litellm_gateway_auth_core::{
     authz::ModelList,
     identity::jwt::{Team, User},
-    record::{Budget, MinuteLimits, TeamRecord, UserRecord},
+    record::{Budget, MinuteLimits, ProjectRecord, TeamRecord, UserRecord},
     routes::passthrough::PassthroughGrants,
 };
 use litellm_python_compat::Value;
-use litellm_redis_store::auth_cache::{Bag, TeamEntry, UserEntry};
+use litellm_redis_store::auth_cache::{Bag, ProjectEntry, TeamEntry, UserEntry};
 
 use super::{
     carried::{Carried, carried, newer},
@@ -325,6 +326,70 @@ pub(crate) fn unserved_user(user: &UserRecord) -> Option<&'static str> {
         allowed_cache_controls,
         policies,
     ]
+}
+
+/// The fields that describe a project rather than govern its calls, its spend included, are read
+/// for nothing. Every other field is a grant, a block or a setting Python applies after auth: one
+/// a plain value holds is copied onto the record, and one that holds a structure, or the id of the
+/// row that holds one, declines.
+pub(super) fn project(project: &ProjectEntry) -> Result<ProjectRecord, &'static str> {
+    let ProjectEntry {
+        project_id,
+        project_alias,
+        description: _,
+        team_id,
+        budget_id,
+        metadata,
+        models,
+        spend: _,
+        model_spend: _,
+        model_rpm_limit,
+        model_tpm_limit,
+        blocked,
+        object_permission_id,
+        created_by: _,
+        updated_by: _,
+        created_at: _,
+        updated_at: _,
+        litellm_budget_table,
+        object_permission,
+        last_refreshed_at: _,
+        unread,
+    } = project;
+    let unread = &newer(unread);
+    let held = carried![
+        budget_id,
+        metadata,
+        model_rpm_limit,
+        model_tpm_limit,
+        object_permission_id,
+        litellm_budget_table,
+        object_permission,
+        unread,
+    ];
+    if let Some(field) = held {
+        return Err(field);
+    }
+    Ok(ProjectRecord {
+        project_id: project_id.clone(),
+        project_alias: project_alias.clone(),
+        team_id: team_id.clone(),
+        models: models.clone(),
+        blocked: *blocked,
+    })
+}
+
+/// The first column of `project` that holds something nothing in the native app reads yet, which
+/// sends its caller to Python, taken apart by name as [`unserved`] takes a team.
+pub(crate) fn unserved_project(project: &ProjectRecord) -> Option<&'static str> {
+    let ProjectRecord {
+        project_id: _,
+        project_alias: _,
+        team_id,
+        models,
+        blocked,
+    } = project;
+    carried![team_id, models, blocked]
 }
 
 #[cfg(test)]
