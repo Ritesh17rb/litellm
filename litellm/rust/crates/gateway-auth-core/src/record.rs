@@ -1,8 +1,8 @@
 //! The rows a caller belongs to, as the core reads them: one record per entity, holding its id and
 //! what its stored row says, and nothing a request or another row adds. A host builds a record
 //! from the row it read and decides nothing while it does. A record grows a field with the first
-//! rule that reads it, except for the plain values of a team, user, organization, project or end
-//! user, which are copied whether or not the gateway uses them. The host refuses a caller whose
+//! rule that reads it, except for the plain values of a team, user, membership, organization,
+//! project or end user, which are copied whether or not the gateway uses them. The host refuses a caller whose
 //! association holds a column the gateway does not honor.
 
 use std::collections::BTreeMap;
@@ -55,6 +55,9 @@ pub struct TeamRecord {
 pub struct MembershipRecord {
     pub user_id: String,
     pub team_id: String,
+    pub spend: f64,
+    pub rollover_credit: Option<f64>,
+    pub budget: Option<BudgetRecord>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

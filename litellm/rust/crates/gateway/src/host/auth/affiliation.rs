@@ -1,23 +1,26 @@
 //! The rows a caller belongs to as the auth cache holds them, as far as the native host reads
-//! them: a team, a key's owner, organization and project. Each entry is taken apart by name, so a field
+//! them: a team, a key's owner and their membership, organization and project. Each entry is taken
+//! apart by name, so a field
 //! added to it does not compile here until it is copied onto the record, read for nothing or
 //! declined by name. Nothing here charges or limits these associations. A column a plain
-//! value holds is copied onto the record, and [`unserved`], [`unserved_user`], [`unserved_org`] and
-//! [`unserved_project`] name the first one nothing native reads yet, which `admit` refuses the
+//! value holds is copied onto the record, and [`unserved`], [`unserved_user`],
+//! [`unserved_membership`], [`unserved_org`] and [`unserved_project`] name the first one nothing native reads yet, which `admit` refuses the
 //! caller over. A column that holds a structure no record field has a type for yet is declined
 //! here, naming the field.
 
 use litellm_gateway_auth_core::{
+    AffiliationRead,
     authz::ModelList,
     identity::jwt::{Org, Team, User},
     record::{
-        Budget, BudgetRecord, MinuteLimits, OrgRecord, ProjectRecord, TeamRecord, UserRecord,
+        Budget, BudgetRecord, MembershipRecord, MinuteLimits, OrgRecord, ProjectRecord, TeamRecord,
+        UserRecord,
     },
     routes::passthrough::PassthroughGrants,
 };
 use litellm_python_compat::Value;
 use litellm_redis_store::auth_cache::{
-    Bag, BudgetEntry, OrganizationEntry, ProjectEntry, TeamEntry, UserEntry,
+    Bag, BudgetEntry, OrganizationEntry, ProjectEntry, TeamEntry, TeamMembershipEntry, UserEntry,
 };
 
 use super::{
@@ -330,6 +333,57 @@ pub(crate) fn unserved_user(user: &UserRecord) -> Option<&'static str> {
         allowed_cache_controls,
         policies,
     ]
+}
+
+pub(super) fn membership(
+    membership: &TeamMembershipEntry,
+    read: AffiliationRead,
+) -> Result<MembershipRecord, &'static str> {
+    let TeamMembershipEntry {
+        user_id,
+        team_id,
+        budget_id,
+        spend,
+        total_spend: _,
+        rollover_credit,
+        litellm_budget_table,
+        unread,
+    } = membership;
+    let unread = &newer(unread);
+    let rollover_credit = &rollover_credit.0;
+    let has_budget = &litellm_budget_table.is_some();
+    if read == AffiliationRead::Jwt
+        && let Some(field) = carried![budget_id, rollover_credit]
+            .or(has_budget.then_some("litellm_budget_table"))
+            .or_else(|| carried![unread])
+    {
+        return Err(field);
+    }
+    if let Some(field) = carried![unread] {
+        return Err(field);
+    }
+    let spend = spend.unwrap_or_default();
+    Ok(MembershipRecord {
+        user_id: user_id.clone(),
+        team_id: team_id.clone(),
+        spend,
+        rollover_credit: *rollover_credit,
+        budget: litellm_budget_table
+            .as_ref()
+            .map(|row| budget(&row.budget, spend))
+            .transpose()?,
+    })
+}
+
+pub(crate) fn unserved_membership(record: &MembershipRecord) -> Option<&'static str> {
+    let MembershipRecord {
+        user_id: _,
+        team_id: _,
+        spend: _,
+        rollover_credit,
+        budget,
+    } = record;
+    carried![rollover_credit].or_else(|| budget.as_ref().and_then(unserved_budget))
 }
 
 pub(super) fn org(org: &OrganizationEntry) -> Result<Org<OrgRecord>, &'static str> {
