@@ -2074,6 +2074,35 @@ async def invalidate_user_oauth_credential_if_grant_matches(
         return written > 0
 
 
+async def delete_user_oauth_credential_if_grant_matches(
+    prisma_client: PrismaClient,
+    user_id: str,
+    server_id: str,
+    grant_generation: str | None,
+) -> Literal["deleted", "missing", "changed"]:
+    async with _db_transaction_manager(prisma_client) as tx:
+        rows: Final = await tx.query_raw(
+            "SELECT user_id, server_id, credential_b64 FROM "
+            f'{_quoted_postgres_schema()}."LiteLLM_MCPUserCredentials" '
+            "WHERE user_id=$1 AND server_id=$2 FOR UPDATE",
+            user_id,
+            server_id,
+        )
+        row: Final = rows[0] if rows else None
+        credential_b64: Final = None if row is None else row.get("credential_b64")
+        if row is None or not isinstance(credential_b64, str):
+            return "missing"
+        grant: Final = decode_oauth_payload(credential_b64)
+        if grant is None:
+            return "missing"
+        if _oauth_grant_generation(grant) != grant_generation:
+            return "changed"
+        deleted: Final = await tx.litellm_mcpusercredentials.delete_many(
+            where={"user_id": user_id, "server_id": server_id, "credential_b64": credential_b64}
+        )
+        return "deleted" if deleted > 0 else "missing"
+
+
 async def record_oauth_scope_refusal(prisma_client: PrismaClient, user_id: str, server_id: str, scope: str) -> None:
     """Note on the saved grant that the provider refused a call for ``scope``, so the connect page sends the user
     back to the provider. The next sign-in drops the note; a grant saved since the read is left alone."""
